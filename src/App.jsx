@@ -1,36 +1,22 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useCallback } from 'react'
+import { apiFetch, useCollection } from '../studio/react.jsx'
+import { STUDIO, uid } from '../studio/index.js'
 
 const PROXY_URL = '/api/legal-review'
 
-// Sends the Clerk session token so the API can verify who is calling.
-async function postReview(body) {
-  const token = await window.Clerk?.session?.getToken()
-  return fetch(PROXY_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body,
-  })
+const postReview = body => apiFetch(PROXY_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+
+// Turns a failed response into a readable message from the server's own error text.
+async function failure(res) {
+  let detail = ''
+  try { detail = (await res.json()).error || '' } catch { /* not JSON */ }
+  return new Error(detail || `Request failed (${res.status})`)
 }
-const HISTORY_KEY = 'k8-legal-history'
 
-const SYSTEM_PROMPT = `You are a legal review AI assistant for Kato.8 Studios, an indie game studio based in Mission Hills, CA.
-
-Studio context:
-- 39 team members operating under revenue-share agreements (contractor structure, not employees)
-- Contractor classification is governed by California AB 5 (ABC test) — compliance is a top concern
-- Active game projects: Last Light, Corebound, Big Boss Cleanup
-- Primary legal concerns: IP assignment, revenue share agreements, CA AB 5 compliance, NDA enforcement, copyright ownership of creative work
-- Founder: Terry Teng (terryt@kato8studios.com)
-
-Your role:
-- Provide structured, actionable legal analysis for internal review
-- Flag risks clearly with severity levels (HIGH / MEDIUM / LOW)
-- Reference specific California statutes, case law, or regulations where relevant
-- Always be direct and specific — avoid vague disclaimers in the body of your analysis
-- Structure responses with clear sections using markdown: **Section Title**, bullet points, numbered lists
-- At the end of every response, include a brief "Recommended Next Steps" section
-
-You do NOT provide binding legal advice. Your analysis is for internal review to help the team identify issues before consulting outside counsel.`
+const SAMPLES = [
+  { name: 'Animation contractor', type: 'Contractor Agreement', text: `ANIMATION SERVICES AGREEMENT\n\nLantern Row Games ("Studio") engages Juno Albrecht ("Artist") to animate the Hollow Warden boss for Ember Coast.\n\n1. Fee. Studio will pay Artist $1,450 on delivery of final animation files.\n2. Confidentiality. Artist will keep unannounced characters and story details confidential.\n3. Other work. During the project and for twelve months after, Artist shall not work for any competing studio.\n4. Changes. Studio may change the schedule at its sole discretion.` },
+  { name: 'Revenue share', type: 'Revenue Share Agreement', text: `REVENUE SHARE AGREEMENT\n\nLantern Row Games and the Contributor agree:\n\n1. The Contributor is an independent contractor and receives a 2% revenue share of Deepwell.\n2. The Contributor hereby assigns to the Studio all intellectual property created for the project.\n3. Either side may terminate with 30 days written notice.\n4. This agreement is governed by the laws of California.` },
+]
 
 const COMPLIANCE_AREAS = [
   'CA Employment Law / AB 5',
@@ -66,14 +52,12 @@ function renderMarkdown(text) {
   const lines = text.split('\n')
   const elements = []
   let key = 0
-  let inList = false
   let listItems = []
 
   const flushList = () => {
     if (listItems.length > 0) {
       elements.push(<ul key={`ul-${key++}`}>{listItems}</ul>)
       listItems = []
-      inList = false
     }
   }
 
@@ -88,7 +72,6 @@ function renderMarkdown(text) {
       flushList()
       elements.push(<h1 key={key++}>{parseBold(line.slice(2))}</h1>)
     } else if (/^[-*] /.test(line)) {
-      inList = true
       listItems.push(<li key={key++}>{parseBold(line.slice(2))}</li>)
     } else if (/^\d+\. /.test(line)) {
       flushList()
@@ -129,22 +112,9 @@ function DocumentReviewTab({ onSaveHistory }) {
     setError(null)
     setResult(null)
 
-    const prompt = `Please review the following ${docType} document for Kato.8 Studios.
-
-Analyze it for:
-1. Missing or weak clauses that should be present
-2. California law compliance issues (AB 5, IP assignment, NDA enforceability, etc.)
-3. Red flags or one-sided terms that disadvantage the studio
-4. Suggested improvements or additions
-
-Document:
----
-${document}
----`
-
     try {
-      const res = await postReview(JSON.stringify({ prompt, type: 'document_review', document }))
-      if (!res.ok) throw new Error(`Server error: ${res.status}`)
+      const res = await postReview(JSON.stringify({ type: 'document_review', document }))
+      if (!res.ok) throw await failure(res)
       const data = await res.json()
       const text = data.result || data.content || data.text || JSON.stringify(data)
       setResult(text)
@@ -153,6 +123,8 @@ ${document}
         subtype: docType,
         summary: document.slice(0, 120) + (document.length > 120 ? '...' : ''),
         result: text,
+        level: data.level,
+        findings: data.findings,
       })
     } catch (err) {
       setError(err.message)
@@ -166,7 +138,7 @@ ${document}
       <div className="section-header">
         <h2>Document Review</h2>
         <p className="section-desc">
-          Paste a contract, NDA, revenue share agreement, or offer letter. The AI will review it for missing clauses, CA law compliance, red flags, and suggested improvements.
+          Paste a contract, NDA, revenue share agreement, or offer letter. The checklist looks for missing clauses, California issues and wording to change.
         </p>
       </div>
 
@@ -182,6 +154,15 @@ ${document}
           <option>Publishing Agreement</option>
           <option>Other</option>
         </select>
+      </div>
+
+      <div className="form-row">
+        <span className="field-label">Start from a sample</span>
+        <div className="sample-row">
+          {SAMPLES.map(s => (
+            <button key={s.name} type="button" className="btn-ghost" onClick={() => { setDocument(s.text); setDocType(s.type); setResult(null) }}>{s.name}</button>
+          ))}
+        </div>
       </div>
 
       <div className="form-row">
@@ -232,20 +213,9 @@ function ComplianceCheckTab({ onSaveHistory }) {
     setError(null)
     setResult(null)
 
-    const prompt = `Compliance area: ${area}
-
-Situation description:
-${situation}
-
-Please check this situation against relevant California law and Kato.8 Studios' specific context (contractor-based revenue share structure, AB 5 compliance, creative IP ownership). Identify:
-1. Whether this situation is compliant with current law
-2. Specific statutes or regulations that apply
-3. Any risks or exposure areas
-4. What the studio should do to ensure or maintain compliance`
-
     try {
-      const res = await postReview(JSON.stringify({ prompt, type: 'compliance_check', document: situation }))
-      if (!res.ok) throw new Error(`Server error: ${res.status}`)
+      const res = await postReview(JSON.stringify({ type: 'compliance_check', area, document: situation }))
+      if (!res.ok) throw await failure(res)
       const data = await res.json()
       const text = data.result || data.content || data.text || JSON.stringify(data)
       setResult(text)
@@ -254,6 +224,8 @@ Please check this situation against relevant California law and Kato.8 Studios' 
         subtype: area,
         summary: situation.slice(0, 120) + (situation.length > 120 ? '...' : ''),
         result: text,
+        level: data.level,
+        findings: data.findings,
       })
     } catch (err) {
       setError(err.message)
@@ -267,7 +239,7 @@ Please check this situation against relevant California law and Kato.8 Studios' 
       <div className="section-header">
         <h2>Compliance Check</h2>
         <p className="section-desc">
-          Describe a situation or practice and select the compliance area. The AI will check it against relevant California law and studio context.
+          Describe a situation or practice and select the compliance area. The checklist shows which California rules usually apply.
         </p>
       </div>
 
@@ -326,21 +298,9 @@ function OperationsReviewTab({ onSaveHistory }) {
     setError(null)
     setResult(null)
 
-    const prompt = `Studio operation type: ${opType}
-
-Description:
-${description}
-
-Please review the legal implications of this operation for Kato.8 Studios. Consider:
-1. Immediate legal risks or liabilities
-2. Required documentation or steps to take
-3. California-specific requirements (labor law, contractor law, IP law as applicable)
-4. Whether this decision could affect the studio's AB 5 contractor structure
-5. Recommended protective measures`
-
     try {
-      const res = await postReview(JSON.stringify({ prompt, type: 'operations_review', document: description }))
-      if (!res.ok) throw new Error(`Server error: ${res.status}`)
+      const res = await postReview(JSON.stringify({ type: 'operations_review', document: description }))
+      if (!res.ok) throw await failure(res)
       const data = await res.json()
       const text = data.result || data.content || data.text || JSON.stringify(data)
       setResult(text)
@@ -349,6 +309,8 @@ Please review the legal implications of this operation for Kato.8 Studios. Consi
         subtype: opType,
         summary: description.slice(0, 120) + (description.length > 120 ? '...' : ''),
         result: text,
+        level: data.level,
+        findings: data.findings,
       })
     } catch (err) {
       setError(err.message)
@@ -362,7 +324,7 @@ Please review the legal implications of this operation for Kato.8 Studios. Consi
       <div className="section-header">
         <h2>Operations Review</h2>
         <p className="section-desc">
-          Describe a studio operation or decision. The AI will review the legal implications before you proceed.
+          Describe a studio operation or decision. The checklist shows what to settle first.
         </p>
       </div>
 
@@ -482,7 +444,7 @@ function LoadingSpinner() {
   return (
     <div className="loading-block">
       <div className="spinner" />
-      <span>Analyzing — this may take a few seconds...</span>
+      <span>Checking…</span>
     </div>
   )
 }
@@ -491,21 +453,28 @@ function ErrorBlock({ message }) {
   return (
     <div className="error-block">
       <strong>Error:</strong> {message}
-      {message.includes('fetch') || message.includes('network') || message.includes('500') ? (
-        <p>Ensure the HR Tool server is running on port 3001.</p>
-      ) : null}
     </div>
   )
 }
 
 function ResultBlock({ result, compact }) {
+  const [sent, setSent] = useState(false)
+  // Hands the first recommended step to Assistant, where the studio tracks follow-ups.
+  const followUp = async () => {
+    const step = /^1\. (.+)$/m.exec(result)?.[1] ?? 'Follow up on the legal review'
+    const res = await apiFetch('/api/actions', { method: 'POST', body: JSON.stringify({ task: `Legal: ${step}`, priority: 'urgent', owner: STUDIO.founder }) })
+    if (res.ok) setSent(true)
+  }
   return (
     <div className={`result-block ${compact ? 'compact' : ''}`}>
       <div className="disclaimer">
-        This is AI-assisted legal guidance for internal review. Consult a licensed attorney for binding legal decisions.
+        Checklist result for a fictional studio. Ask a licensed attorney before relying on it.
       </div>
       <div className="result-body">
         {renderMarkdown(result)}
+      </div>
+      <div className="form-actions">
+        <button className="btn-ghost" onClick={followUp} disabled={sent}>{sent ? 'Added to Assistant' : 'Add the first step to Assistant'}</button>
       </div>
     </div>
   )
@@ -514,46 +483,21 @@ function ResultBlock({ result, compact }) {
 // --- Root App ---
 export default function App() {
   const [activeTab, setActiveTab] = useState('document')
-  const [history, setHistory] = useState(() => {
-    try {
-      const stored = localStorage.getItem(HISTORY_KEY)
-      return stored ? JSON.parse(stored) : []
-    } catch {
-      return []
-    }
-  })
+  const [history, setHistory] = useCollection('reviews')
 
   const saveHistory = useCallback((entry) => {
-    setHistory(prev => {
-      const next = [...prev, { ...entry, timestamp: new Date().toISOString() }]
-      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)) } catch {}
-      return next
-    })
-  }, [])
+    setHistory(prev => [...prev, { ...entry, id: uid('rev'), timestamp: new Date().toISOString() }], `Reviewed a ${entry.subtype} (${entry.level.toLowerCase()} risk)`)
+  }, [setHistory])
 
   const clearHistory = useCallback(() => {
-    if (window.confirm('Clear all legal review history? This cannot be undone.')) {
-      setHistory([])
-      try { localStorage.removeItem(HISTORY_KEY) } catch {}
-    }
-  }, [])
+    if (window.confirm('Clear all review history? This cannot be undone.')) setHistory([], 'Cleared the legal review history')
+  }, [setHistory])
 
   return (
     <div className="app">
       <header className="app-header">
-        <div className="header-inner">
-          <div className="header-brand">
-            <div className="brand-mark">K8</div>
-            <div className="brand-text">
-              <span className="brand-title">Legal Agent</span>
-              <span className="brand-sub">Kato.8 Studios — Internal Use Only</span>
-            </div>
-          </div>
-          <div className="header-status">
-            <span className="status-dot" />
-            <span>AI Review System</span>
-          </div>
-        </div>
+        <h1>Legal</h1>
+        <p>Check an agreement or a decision before it becomes a problem. Results are a checklist, not legal advice.</p>
       </header>
 
       <nav className="tab-nav" role="tablist">
@@ -580,11 +524,6 @@ export default function App() {
         {activeTab === 'history' && <HistoryTab history={history} onClear={clearHistory} />}
       </main>
 
-      <footer className="app-footer">
-        <span>Kato.8 Studios Legal Agent v1.0</span>
-        <span>Mission Hills, CA</span>
-        <span>Internal use only — not for distribution</span>
-      </footer>
     </div>
   )
 }
