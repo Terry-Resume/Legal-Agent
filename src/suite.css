@@ -1,0 +1,24 @@
+/* Suite look: shared palette, type and spacing from the Studio tools design. */
+:root {
+  --navy: var(--sr-decide); --navy-mid: #6B4406; --navy-light: #6B4406; --gold: var(--sr-decide); --gold-light: var(--sr-decide); --off-white: var(--sr-paper); --border: var(--sr-line);
+  --text-primary: var(--sr-ink); --text-secondary: #414B69; --text-muted: var(--sr-muted); --red: var(--sr-bad); --red-bg: var(--sr-bad-soft); --green: var(--sr-ok); --green-bg: var(--sr-ok-soft);
+  --yellow-bg: var(--sr-warn-soft); --yellow-border: #E8CE8C; --blue: var(--sr-decide); --blue-bg: #F6EBD6; --radius: 8px; --radius-lg: 12px; --shadow: none; --shadow-md: none;
+  font-family: var(--sr-body);
+}
+body { min-height: 0; }
+.app { min-height: 100%; max-width: 980px; margin: 0 auto; padding: 0 28px 48px; }
+.app-header { background: none; color: var(--sr-ink); border: 0; padding: 28px 0 12px; }
+.app-header h1 { font: 700 32px/1.1 var(--sr-display); letter-spacing: -.015em; }
+.app-header p { color: var(--sr-muted); margin-top: 6px; max-width: 62ch; }
+.tab-nav { background: none; padding: 0; justify-content: flex-start; overflow-x: auto; }
+.tab-btn { min-height: 44px; font-size: 15px; }
+.app-main { padding: 20px 0 0; max-width: none; }
+h2, h3, .section-header h2 { font-family: var(--sr-display); letter-spacing: -.01em; }
+.btn-primary, .btn-ghost, .btn-danger { min-height: 42px; font-family: var(--sr-body); font-weight: 600; }
+.field-label { font-weight: 600; font-size: .875rem; color: var(--text-secondary); }
+.sample-row { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 720px) { .app { padding: 0 16px 40px; } }
+
+.tab-btn { font-family: var(--sr-body); color: var(--sr-muted); white-space: nowrap; }
+.tab-btn:hover { color: var(--sr-ink); }
+.tab-btn.active { color: var(--sr-decide); }
