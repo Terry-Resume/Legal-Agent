@@ -100,8 +100,9 @@ function parseBold(text) {
 
 // --- Document Review Tab ---
 function DocumentReviewTab({ onSaveHistory }) {
-  const [document, setDocument] = useState('')
-  const [docType, setDocType] = useState('Contract')
+  // Opens on a sample so the first visit shows what the checklist does.
+  const [document, setDocument] = useState(SAMPLES[0].text)
+  const [docType, setDocType] = useState(SAMPLES[0].type)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -183,7 +184,7 @@ function DocumentReviewTab({ onSaveHistory }) {
           onClick={handleReview}
           disabled={loading || !document.trim()}
         >
-          {loading ? 'Reviewing...' : 'Run Legal Review'}
+          {loading ? 'Checking...' : 'Run the checklist'}
         </button>
         {document && (
           <button className="btn-ghost" onClick={() => { setDocument(''); setResult(null); setError(null) }}>
@@ -486,7 +487,7 @@ export default function App() {
   const [history, setHistory] = useCollection('reviews')
 
   const saveHistory = useCallback((entry) => {
-    setHistory(prev => [...prev, { ...entry, id: uid('rev'), timestamp: new Date().toISOString() }], `Reviewed a ${entry.subtype} (${entry.level.toLowerCase()} risk)`)
+    setHistory(prev => [...prev, { ...entry, id: uid('rev'), timestamp: new Date().toISOString() }], `Checked a ${entry.subtype}: ${entry.findings ? `${entry.findings} to look at` : 'every checklist clause found'}`)
   }, [setHistory])
 
   const clearHistory = useCallback(() => {

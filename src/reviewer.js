@@ -32,7 +32,7 @@ const AREA_NOTES = {
 
 const item = f => `- **${f.risk}: ${f.name}.** ${f.why} ${f.fix}`
 const rank = { HIGH: 0, MEDIUM: 1, LOW: 2 }
-const scope = 'This is a wording checklist, not legal advice. It can miss a clause that is phrased unusually, so have a lawyer read anything you plan to sign.'
+const scope = '### What this does not check\n- Whether the terms are fair, or the amounts and dates right\n- How a court would read a clause\n- Anything not named above\n\nThis is a wording checklist, not legal advice. It can miss a clause that is phrased unusually, so have a lawyer read anything you plan to sign.'
 
 export function reviewDocument(text) {
   const missing = CLAUSES.filter(c => (!c.when || c.when.test(text)) && !c.find.test(text))
@@ -43,7 +43,7 @@ export function reviewDocument(text) {
   return {
     level: high ? 'HIGH' : all.length ? 'MEDIUM' : 'LOW', findings: all.length,
     text: [
-      `## ${high ? `${high} high-risk ${high === 1 ? 'issue' : 'issues'} to fix before signing` : all.length ? 'No high-risk gaps found' : 'Every clause on the checklist is here'}`,
+      `## ${high ? `${high} high-risk ${high === 1 ? 'issue' : 'issues'} to fix before signing` : all.length ? 'No high-risk gaps found' : 'Every clause on the checklist was found. That is not the same as the agreement being safe to sign'}`,
       flags.length ? `### Wording to change\n${flags.map(item).join('\n')}` : '',
       missing.length ? `### Not found\n${missing.map(item).join('\n')}` : '',
       present.length ? `### Found\n${present.map(c => `- ${c.name}`).join('\n')}` : '',
